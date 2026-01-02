@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Age & Mood Detector</title>
+  <style>
+    body {
+      margin: 0;
+      padding: 0;
+      width: 100vw;
+      height: 100vh;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      background-color: #222;
+      overflow: hidden; /* Prevent scrolling */
+    }
+
+    /* Stack video and canvas on top of each other */
+    video {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover; /* Fills screen like a phone camera app */
+    }
+
+    canvas {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+    }
+
+    #loading {
+      position: absolute;
+      color: white;
+      font-family: sans-serif;
+      font-size: 20px;
+      z-index: 10;
+      background: rgba(0,0,0,0.7);
+      padding: 10px 20px;
+      border-radius: 8px;
+    }
+  </style>
+  <script defer src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
+</head>
+<body>
+
+  <div id="loading">Loading AI Models... Please wait.</div>
+  
+  <video id="video" autoplay muted playsinline></video>
+
+  <script>
+    const video = document.getElementById('video');
+    const loadingMsg = document.getElementById('loading');
+
+    // 1. Load all the AI models from the CDN
+    Promise.all([
+      faceapi.nets.tinyFaceDetector.loadFromUri('https://justadudewhohacks.github.io/face-api.js/models'),
+      faceapi.nets.faceLandmark68Net.loadFromUri('https://justadudewhohacks.github.io/face-api.js/models'),
+      faceapi.nets.faceRecognitionNet.loadFromUri('https://justadudewhohacks.github.io/face-api.js/models'),
+      faceapi.nets.faceExpressionNet.loadFromUri('https://justadudewhohacks.github.io/face-api.js/models'),
+      faceapi.nets.ageGenderNet.loadFromUri('https://justadudewhohacks.github.io/face-api.js/models')
+    ]).then(startVideo);
+
+    // 2. Start the Camera (Requesting Back Camera)
+    function startVideo() {
+      loadingMsg.innerText = "Starting Camera...";
+      
+      navigator.mediaDevices.getUserMedia({ 
+        video: { 
+          facingMode: 'environment' // 'environment' tries to use the back camera
+        } 
+      })
+      .then(stream => {
+        video.srcObject = stream;
+        loadingMsg.style.display = 'none'; // Hide loading text
+      })
+      .catch(err => {
+        console.error("Camera Error:", err);
+        loadingMsg.innerText = "Camera Access Denied or Error.";
+      });
+    }
+
+    // 3. Process the Video Stream
+    video.addEventListener('play', () => {
+      // Create a canvas to draw on top of the video
+      const canvas = faceapi.createCanvasFromMedia(video);
+      document.body.append(canvas);
+
+      const displaySize = { width: video.videoWidth || window.innerWidth, height: video.videoHeight || window.innerHeight };
+      faceapi.matchDimensions(canvas, displaySize);
+
+      // Loop every 100 milliseconds
+      setInterval(async () => {
+        // Detect Face, Landmarks, Expressions (Mood), Age, and Gender
+        const detections = await faceapi.detectAllFaces(video, new faceapi.TinyFaceDetectorOptions())
+          .withFaceLandmarks()
+          .withFaceExpressions()
+          .withAgeAndGender();
+
+        // Resize detection boxes to match display size
+        const resizedDetections = faceapi.resizeResults(detections, displaySize);
+
+        // Clear previous drawings
+        canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
+
+        // Draw basic boxes and expression (mood)
+        faceapi.draw.drawDetections(canvas, resizedDetections);
+        faceapi.draw.drawFaceExpressions(canvas, resizedDetections);
+
+        // Custom code to draw Age and Gender text
+        resizedDetections.forEach(detection => {
+          const box = detection.detection.box;
+          const age = Math.round(detection.age);
+          const gender = detection.gender;
+          const genderProb = Math.round(detection.genderProbability * 100);
+          
+          const text = `${age} years, ${gender} (${genderProb}%)`;
+          
+          // Draw the text box
+          const drawBox = new faceapi.draw.DrawBox(box, { label: text });
+          drawBox.draw(canvas);
+        });
+      }, 100);
+    });
+  </script>
+</body>
+</html>
